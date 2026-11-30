@@ -17,6 +17,9 @@ async function main() {
     const source = fs.readFileSync(target, 'utf8');
     const minified = await minify(source, {
       collapseWhitespace: true,
+      // Keeps boolean attributes bare (`checked`, not `checked="checked"`),
+      // as html-validate's attribute-boolean-style rule requires.
+      collapseBooleanAttributes: true,
       conservativeCollapse: true,
       removeComments: true,
       minifyCSS: true,

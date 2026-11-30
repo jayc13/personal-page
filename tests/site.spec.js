@@ -151,3 +151,152 @@ test.describe('static files', () => {
     expect(body).toContain('Disallow: /');
   });
 });
+
+test.describe('countdown page', () => {
+  test('counts down to the end time with the given title', async ({ page }) => {
+    const end = new Date(Date.now() + ((2 * 24 + 3) * 3600 + 4 * 60 + 30) * 1000).toISOString();
+    await page.goto(`/countdown?title=${encodeURIComponent('Launch day')}&end=${encodeURIComponent(end)}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Launch day');
+    await expect(page).toHaveTitle('Launch day · Countdown');
+    await expect(page.locator('#days')).toHaveText('2');
+    await expect(page.locator('#hours')).toHaveText('03');
+    await expect(page.locator('#minutes')).toHaveText('04');
+    await expect(page.locator('#setup')).toBeHidden();
+  });
+
+  test('accepts a Unix timestamp in seconds', async ({ page }) => {
+    const end = Math.floor(Date.now() / 1000) + 90 * 60;
+    await page.goto(`/countdown?end=${end}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Countdown');
+    await expect(page.locator('#hours')).toHaveText('01');
+    await expect(page.locator('#minutes')).toHaveText(/^(29|30)$/);
+  });
+
+  test('shows when the time is up', async ({ page }) => {
+    await page.goto('/countdown?title=Past&end=2020-01-01T00:00:00Z');
+    await expect(page.getByRole('status')).toHaveText('Time’s up!');
+    await expect(page.locator('#seconds')).toHaveText('00');
+  });
+
+  test('shows the setup form without an end time', async ({ page }) => {
+    await page.goto('/countdown');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('New countdown');
+    await page.getByLabel('Title').fill('Holidays');
+    await page.getByLabel(/Ends at/).fill('2099-12-24T18:00');
+    await page.getByRole('button', { name: 'Start countdown' }).click();
+    await expect(page).toHaveURL(/[?&]end=2099-12-2\dT\d\d%3A00%3A00Z/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Holidays');
+  });
+
+  test('shows each digit on a flip card', async ({ page }) => {
+    const end = new Date(Date.now() + (123 * 86400 + 5 * 3600) * 1000 + 30000).toISOString();
+    await page.goto(`/countdown?end=${encodeURIComponent(end)}`);
+    const days = page.locator('[data-unit="days"] .flip .half.top');
+    await expect(days).toHaveText(['1', '2', '3']);
+    await expect(page.locator('[data-unit="hours"] .flip .half.top')).toHaveText(['0', '5']);
+    await expect(page.getByRole('link', { name: 'New countdown' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible();
+  });
+
+  test('fills the end time from a quick pick', async ({ page }) => {
+    await page.goto('/countdown');
+    await page.getByRole('button', { name: 'New Year' }).click();
+    const year = new Date().getFullYear() + 1;
+    await expect(page.getByLabel(/Ends at/)).toHaveValue(new RegExp(`^${year}-01-01T00:00(:00)?$`));
+    await expect(page.getByLabel('Title')).toHaveValue(`New Year ${year}`);
+    await page.getByRole('button', { name: 'Start countdown' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`New Year ${year}`);
+  });
+
+  /** Width of the clock (first unit to last unit) as a share of main's content width. */
+  const clockShare = (page) =>
+    page.evaluate(() => {
+      const units = [...document.querySelectorAll('.unit')].map((u) => u.getBoundingClientRect());
+      const left = Math.min(...units.map((r) => r.left));
+      const right = Math.max(...units.map((r) => r.right));
+      const main = document.querySelector('main');
+      const style = getComputedStyle(main);
+      const content = main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      return (right - left) / content;
+    });
+
+  test('fills 80% of the width by default', async ({ page }) => {
+    await page.goto('/countdown?end=2099-01-01T00:00:00Z');
+    await expect(page.locator('[data-unit="seconds"] .flip')).toHaveCount(2);
+    const share = await clockShare(page);
+    expect(share).toBeGreaterThan(0.72);
+    expect(share).toBeLessThan(0.85);
+  });
+
+  test('sizes the clock from the size parameter', async ({ page }) => {
+    await page.goto('/countdown?end=2099-01-01T00:00:00Z&size=50');
+    await expect(page.locator('[data-unit="seconds"] .flip')).toHaveCount(2);
+    const share = await clockShare(page);
+    expect(share).toBeGreaterThan(0.42);
+    expect(share).toBeLessThan(0.55);
+  });
+
+  test('forces a theme from the theme parameter', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/countdown?end=2099-01-01T00:00:00Z&theme=dark');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(17, 17, 16)');
+  });
+
+  test('customizes size and theme and keeps them in the link', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto('/countdown?end=2099-01-01T00:00:00Z');
+    const toggle = page.getByRole('button', { name: 'Customize' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    await page.getByRole('radio', { name: 'Light' }).check({ force: true });
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(250, 250, 249)');
+    await page.getByRole('slider', { name: 'Size' }).fill('60');
+    await expect(page.locator('#size-output')).toHaveText('60%');
+    await expect(page).toHaveURL(/[?&]theme=light/);
+    await expect(page).toHaveURL(/[?&]size=60/);
+
+    await page.reload();
+    await page.getByRole('button', { name: 'Customize' }).click();
+    await expect(page.getByRole('radio', { name: 'Light' })).toBeChecked();
+    await expect(page.getByRole('slider', { name: 'Size' })).toHaveValue('60');
+
+    await page.getByRole('radio', { name: 'Auto' }).check({ force: true });
+    await expect(page).not.toHaveURL(/theme=/);
+  });
+
+  test('has no accessibility violations with the customize panel open', async ({ page }) => {
+    for (const theme of ['light', 'dark']) {
+      await page.goto(`/countdown?end=2099-01-01T00:00:00Z&theme=${theme}`);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.getByRole('button', { name: 'Customize' }).click();
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    }
+  });
+
+  test('explains an invalid end time', async ({ page }) => {
+    await page.goto('/countdown?end=not-a-date');
+    await expect(page.locator('#setup-message')).toContainText('not a valid date');
+  });
+
+  for (const colorScheme of /** @type {const} */ (['light', 'dark'])) {
+    test(`has no accessibility violations in ${colorScheme} mode`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.goto('/countdown?title=Test&end=2099-01-01T00:00:00Z');
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+      await page.goto('/countdown');
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    });
+  }
+
+  test('has no horizontal scroll on narrow screens', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/countdown?title=Test&end=2099-01-01T00:00:00Z');
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+});
