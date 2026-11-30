@@ -151,3 +151,84 @@ test.describe('static files', () => {
     expect(body).toContain('Disallow: /');
   });
 });
+
+test.describe('countdown page', () => {
+  test('counts down to the end time with the given title', async ({ page }) => {
+    const end = new Date(Date.now() + ((2 * 24 + 3) * 3600 + 4 * 60 + 30) * 1000).toISOString();
+    await page.goto(`/countdown?title=${encodeURIComponent('Launch day')}&end=${encodeURIComponent(end)}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Launch day');
+    await expect(page).toHaveTitle('Launch day · Countdown');
+    await expect(page.locator('#days')).toHaveText('2');
+    await expect(page.locator('#hours')).toHaveText('03');
+    await expect(page.locator('#minutes')).toHaveText('04');
+    await expect(page.locator('#setup')).toBeHidden();
+  });
+
+  test('accepts a Unix timestamp in seconds', async ({ page }) => {
+    const end = Math.floor(Date.now() / 1000) + 90 * 60;
+    await page.goto(`/countdown?end=${end}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Countdown');
+    await expect(page.locator('#hours')).toHaveText('01');
+    await expect(page.locator('#minutes')).toHaveText(/^(29|30)$/);
+  });
+
+  test('shows when the time is up', async ({ page }) => {
+    await page.goto('/countdown?title=Past&end=2020-01-01T00:00:00Z');
+    await expect(page.getByRole('status')).toHaveText('Time’s up!');
+    await expect(page.locator('#seconds')).toHaveText('00');
+  });
+
+  test('shows the setup form without an end time', async ({ page }) => {
+    await page.goto('/countdown');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('New countdown');
+    await page.getByLabel('Title').fill('Holidays');
+    await page.getByLabel(/Ends at/).fill('2099-12-24T18:00');
+    await page.getByRole('button', { name: 'Start countdown' }).click();
+    await expect(page).toHaveURL(/[?&]end=2099-12-2\dT\d\d%3A00%3A00Z/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Holidays');
+  });
+
+  test('shows each digit on a flip card', async ({ page }) => {
+    const end = new Date(Date.now() + (123 * 86400 + 5 * 3600) * 1000 + 30000).toISOString();
+    await page.goto(`/countdown?end=${encodeURIComponent(end)}`);
+    const days = page.locator('[data-unit="days"] .flip .half.top');
+    await expect(days).toHaveText(['1', '2', '3']);
+    await expect(page.locator('[data-unit="hours"] .flip .half.top')).toHaveText(['0', '5']);
+    await expect(page.getByRole('link', { name: 'New countdown' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible();
+  });
+
+  test('fills the end time from a quick pick', async ({ page }) => {
+    await page.goto('/countdown');
+    await page.getByRole('button', { name: 'New Year' }).click();
+    const year = new Date().getFullYear() + 1;
+    await expect(page.getByLabel(/Ends at/)).toHaveValue(new RegExp(`^${year}-01-01T00:00(:00)?$`));
+    await expect(page.getByLabel('Title')).toHaveValue(`New Year ${year}`);
+    await page.getByRole('button', { name: 'Start countdown' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`New Year ${year}`);
+  });
+
+  test('explains an invalid end time', async ({ page }) => {
+    await page.goto('/countdown?end=not-a-date');
+    await expect(page.locator('#setup-message')).toContainText('not a valid date');
+  });
+
+  for (const colorScheme of /** @type {const} */ (['light', 'dark'])) {
+    test(`has no accessibility violations in ${colorScheme} mode`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.goto('/countdown?title=Test&end=2099-01-01T00:00:00Z');
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+      await page.goto('/countdown');
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    });
+  }
+
+  test('has no horizontal scroll on narrow screens', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/countdown?title=Test&end=2099-01-01T00:00:00Z');
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+});

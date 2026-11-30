@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Countdown</title>
+    <meta name="description" content="A flip clock countdown to a date and time set in the link.">
+    <meta name="robots" content="noindex">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#fafaf9" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#111110" media="(prefers-color-scheme: dark)">
+    <link rel="icon" href="/img/favicon.png" type="image/png" sizes="64x64">
+    <link rel="icon" href="/img/favicon.svg" type="image/svg+xml" sizes="any">
+    <style>
+        :root {
+            --bg: #fafaf9;
+            --fg: #1c1c1a;
+            --muted: #6b6b66;
+            --line: #e4e4e0;
+            --accent: #2b5d8a;
+            --card: #232321;
+            --card-top: #2c2c2a;
+            --card-fg: #f5f5f2;
+            --card-shadow: 0 0.06em 0.12em rgba(0, 0, 0, 0.25), 0 0.02em 0 rgba(0, 0, 0, 0.3);
+            --digit: clamp(1.75rem, 8.5vw, 7rem);
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #111110;
+                --fg: #ededea;
+                --muted: #9a9a94;
+                --line: #2a2a28;
+                --accent: #8fb8de;
+                --card: #1f1f1d;
+                --card-top: #282826;
+                --card-fg: #ededea;
+                --card-shadow: 0 0.06em 0.16em rgba(0, 0, 0, 0.6), 0 0 0 1px #2a2a28;
+            }
+        }
+
+        *, *::before, *::after {
+            box-sizing: border-box;
+        }
+
+        html {
+            -webkit-text-size-adjust: 100%;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            min-height: 100svh;
+            display: flex;
+            flex-direction: column;
+            background: var(--bg);
+            color: var(--fg);
+            font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            font-size: 17px;
+            line-height: 1.6;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        main {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            width: 100%;
+            max-width: 72rem;
+            margin: 0 auto;
+            padding: 3rem 1rem 2rem;
+            text-align: center;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            margin: -1px;
+            padding: 0;
+            overflow: hidden;
+            clip: rect(0 0 0 0);
+            white-space: nowrap;
+            border: 0;
+        }
+
+        .eyebrow {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.75rem;
+            margin: 0 0 0.9rem;
+            color: var(--accent);
+            font-size: 0.75rem;
+            font-weight: 600;
+            letter-spacing: 0.2em;
+            text-transform: uppercase;
+        }
+
+        .eyebrow::before,
+        .eyebrow::after {
+            content: "";
+            width: 2rem;
+            height: 1px;
+            background: currentColor;
+            opacity: 0.5;
+        }
+
+        h1 {
+            max-width: 18ch;
+            margin: 0 auto;
+            font-size: clamp(2.25rem, 7vw, 4.5rem);
+            font-weight: 700;
+            letter-spacing: -0.035em;
+            line-height: 1.05;
+            text-wrap: balance;
+            overflow-wrap: anywhere;
+        }
+
+        .target {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin: 1.25rem 0 0;
+            padding: 0.4rem 0.95rem;
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            color: var(--muted);
+            font-size: 0.875rem;
+            line-height: 1.4;
+        }
+
+        .target svg {
+            flex: none;
+            width: 1em;
+            height: 1em;
+            fill: none;
+            stroke: var(--accent);
+            stroke-width: 2;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
+        .target time {
+            color: var(--fg);
+            font-weight: 500;
+        }
+
+        /* Clock */
+
+        .clock {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 1.5rem calc(var(--digit) * 0.28);
+            margin: clamp(2rem, 6vh, 4rem) 0 0;
+        }
+
+        .unit {
+            display: flex;
+            flex-direction: column-reverse;
+            align-items: center;
+        }
+
+        .unit dt {
+            margin-top: 0.75rem;
+            color: var(--muted);
+            font-size: 0.75rem;
+            font-weight: 600;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+        }
+
+        .unit dd {
+            display: flex;
+            gap: calc(var(--digit) * 0.06);
+            margin: 0;
+        }
+
+        .digits {
+            display: flex;
+            gap: calc(var(--digit) * 0.06);
+        }
+
+        /* One flip card. The static halves show the next digit on top and the
+           previous digit below. While flipping, the top flap (old digit) folds
+           down and the bottom flap (new digit) unfolds over the old bottom. */
+        .flip {
+            position: relative;
+            display: block;
+            width: 0.74em;
+            height: 1.12em;
+            border-radius: 0.09em;
+            box-shadow: var(--card-shadow);
+            color: var(--card-fg);
+            font-size: var(--digit);
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            line-height: 1.12em;
+            perspective: 2.5em;
+        }
+
+        .flip::after {
+            content: "";
+            position: absolute;
+            z-index: 3;
+            left: 0;
+            right: 0;
+            top: 50%;
+            height: max(1px, 0.02em);
+            transform: translateY(-50%);
+            background: rgba(0, 0, 0, 0.55);
+        }
+
+        .half,
+        .flap {
+            position: absolute;
+            left: 0;
+            right: 0;
+            height: 50%;
+            overflow: hidden;
+            backface-visibility: hidden;
+        }
+
+        .half span,
+        .flap span {
+            position: absolute;
+            left: 0;
+            right: 0;
+            height: 200%;
+            text-align: center;
+        }
+
+        .top {
+            top: 0;
+            border-radius: 0.09em 0.09em 0 0;
+            background: var(--card-top);
+        }
+
+        .bottom {
+            bottom: 0;
+            border-radius: 0 0 0.09em 0.09em;
+            background: var(--card);
+        }
+
+        .bottom span {
+            top: -100%;
+        }
+
+        .flap {
+            z-index: 2;
+            visibility: hidden;
+        }
+
+        .flap.top {
+            transform-origin: 50% 100%;
+        }
+
+        .flap.bottom {
+            transform-origin: 50% 0;
+            transform: rotateX(90deg);
+        }
+
+        .flipping .flap {
+            visibility: visible;
+        }
+
+        .flipping .flap.top {
+            animation: fold 0.28s ease-in forwards;
+        }
+
+        .flipping .flap.bottom {
+            animation: unfold 0.28s 0.28s ease-out forwards;
+        }
+
+        @keyframes fold {
+            from { transform: rotateX(0); }
+            to { transform: rotateX(-90deg); }
+        }
+
+        @keyframes unfold {
+            from { transform: rotateX(90deg); }
+            to { transform: rotateX(0); }
+        }
+
+        .done {
+            min-height: 1.5em;
+            margin: 2rem 0 0;
+            color: var(--accent);
+            font-size: clamp(1.5rem, 4vw, 2rem);
+            font-weight: 600;
+        }
+
+        .finished .flip {
+            animation: pulse 1.6s ease-in-out 3;
+        }
+
+        @keyframes pulse {
+            50% { opacity: 0.45; }
+        }
+
+        /* Controls */
+
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 0.5rem;
+            margin-top: 1.5rem;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            padding: 0.5rem 1rem;
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            background: none;
+            color: var(--fg);
+            font: inherit;
+            font-size: 0.9375rem;
+            line-height: 1.4;
+            text-decoration: none;
+            cursor: pointer;
+            transition: color 0.15s, border-color 0.15s;
+        }
+
+        .btn:hover {
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+
+        .btn svg {
+            width: 1em;
+            height: 1em;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 2;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
+        .btn.primary {
+            border-color: var(--accent);
+            background: var(--accent);
+            color: var(--bg);
+            font-weight: 600;
+        }
+
+        .btn.primary:hover {
+            color: var(--bg);
+            opacity: 0.9;
+        }
+
+        input:focus-visible,
+        button:focus-visible,
+        a:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+
+        /* Fullscreen hides everything but the clock. */
+        :fullscreen main {
+            max-width: none;
+        }
+
+        :fullscreen footer,
+        :fullscreen .controls {
+            display: none;
+        }
+
+        :fullscreen {
+            --digit: clamp(2rem, 11vw, 14rem);
+        }
+
+        /* Setup form */
+
+        .setup {
+            width: 100%;
+            max-width: 28rem;
+            margin: 2rem auto 0;
+            text-align: left;
+        }
+
+        .setup > p {
+            margin: 0 0 1.5rem;
+            color: var(--muted);
+            text-align: center;
+        }
+
+        .field {
+            display: block;
+            margin-bottom: 1rem;
+        }
+
+        .field span,
+        .presets-label {
+            display: block;
+            margin-bottom: 0.35rem;
+            font-size: 0.9375rem;
+            font-weight: 600;
+        }
+
+        input {
+            width: 100%;
+            padding: 0.6rem 0.8rem;
+            border: 1px solid var(--line);
+            border-radius: 0.6rem;
+            background: var(--bg);
+            color: var(--fg);
+            font: inherit;
+        }
+
+        .presets {
+            margin: 0 0 1.5rem;
+        }
+
+        .presets .controls {
+            justify-content: flex-start;
+            gap: 0.4rem;
+            margin: 0;
+        }
+
+        .presets .btn {
+            padding: 0.3rem 0.8rem;
+            font-size: 0.875rem;
+        }
+
+        .setup .btn.primary {
+            width: 100%;
+            justify-content: center;
+            padding: 0.7rem 1rem;
+            font-size: 1rem;
+        }
+
+        .error {
+            color: #b3261e;
+        }
+
+        @media (prefers-color-scheme: dark) {
+            .error {
+                color: #f2b8b5;
+            }
+        }
+
+        footer {
+            width: 100%;
+            margin: 0 auto;
+            padding: 1.5rem;
+            color: var(--muted);
+            font-size: 0.8125rem;
+            text-align: center;
+        }
+
+        footer a {
+            color: inherit;
+        }
+
+        /* Two rows of two units on phones, so the cards stay large. */
+        @media (max-width: 40rem) {
+            :root {
+                --digit: clamp(2.5rem, 15vw, 5rem);
+            }
+
+            .clock {
+                display: grid;
+                grid-template-columns: repeat(2, auto);
+                justify-content: center;
+                gap: 1.75rem calc(var(--digit) * 0.4);
+            }
+
+            .clock.wide-days {
+                --digit: clamp(2rem, 12vw, 5rem);
+            }
+
+            .unit dt {
+                margin-top: 0.5rem;
+                font-size: 0.6875rem;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .flipping .flap {
+                visibility: hidden;
+            }
+
+            .finished .flip {
+                animation: none;
+            }
+        }
+    </style>
+</head>
+<body>
+<main>
+    <section id="countdown" hidden>
+        <p class="eyebrow">Counting down to</p>
+        <h1 id="title">Countdown</h1>
+        <p class="target"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><time id="target"></time></p>
+        <dl class="clock" id="clock">
+            <div class="unit"><dt>Days</dt><dd><span class="sr-only" id="days">0</span><span class="digits" data-unit="days" aria-hidden="true"></span></dd></div>
+            <div class="unit"><dt>Hours</dt><dd><span class="sr-only" id="hours">00</span><span class="digits" data-unit="hours" aria-hidden="true"></span></dd></div>
+            <div class="unit"><dt>Minutes</dt><dd><span class="sr-only" id="minutes">00</span><span class="digits" data-unit="minutes" aria-hidden="true"></span></dd></div>
+            <div class="unit"><dt>Seconds</dt><dd><span class="sr-only" id="seconds">00</span><span class="digits" data-unit="seconds" aria-hidden="true"></span></dd></div>
+        </dl>
+        <p class="done" id="done" role="status"></p>
+        <div class="controls">
+            <button class="btn" type="button" id="fullscreen" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Fullscreen
+            </button>
+            <button class="btn" type="button" id="copy">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><span>Copy link</span>
+            </button>
+            <a class="btn" href="?">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New countdown
+            </a>
+        </div>
+    </section>
+
+    <section id="setup">
+        <p class="eyebrow">Flip clock</p>
+        <h1>New countdown</h1>
+        <form class="setup" id="form" method="get">
+            <p id="setup-message">Pick a title and an end time to get a link you can share.</p>
+            <label class="field">
+                <span>Title</span>
+                <input type="text" name="title" id="title-input" maxlength="120" placeholder="Launch day">
+            </label>
+            <label class="field">
+                <span>Ends at (your local time)</span>
+                <input type="datetime-local" name="end" id="end-input" step="1" required>
+            </label>
+            <div class="presets" role="group" aria-labelledby="presets-label">
+                <span class="presets-label" id="presets-label">Quick picks</span>
+                <div class="controls">
+                    <button class="btn" type="button" data-preset="5m">5 minutes</button>
+                    <button class="btn" type="button" data-preset="1h">1 hour</button>
+                    <button class="btn" type="button" data-preset="1d">1 day</button>
+                    <button class="btn" type="button" data-preset="midnight">Midnight</button>
+                    <button class="btn" type="button" data-preset="newyear">New Year</button>
+                </div>
+            </div>
+            <button class="btn primary" type="submit">Start countdown</button>
+        </form>
+    </section>
+</main>
+<footer><a href="/">Javier Caballero</a></footer>
+<script>
+    (function () {
+        var params = new URLSearchParams(location.search);
+        var rawEnd = params.get('end');
+        var title = (params.get('title') || '').trim() || 'Countdown';
+        var $ = function (id) { return document.getElementById(id); };
+        var reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+        // Accepts an ISO 8601 date or time (no offset means the viewer's
+        // local time) or a Unix timestamp in seconds or milliseconds.
+        function parseEnd(value) {
+            if (!value) return null;
+            value = value.trim();
+            if (/^-?\d+$/.test(value)) {
+                var n = Number(value);
+                return new Date(Math.abs(n) < 1e11 ? n * 1000 : n);
+            }
+            // A date with no time is read as local midnight, not UTC.
+            if (/^\d{4}-\d{2}-\d{2}$/.test(value)) value += 'T00:00';
+            var date = new Date(value);
+            return isNaN(date.getTime()) ? null : date;
+        }
+
+        function pad(n) {
+            return String(n).padStart(2, '0');
+        }
+
+        // ---- Setup form ----
+
+        function toLocalInput(d) {
+            return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+                'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+        }
+
+        var presets = {
+            '5m': function (now) { return new Date(now.getTime() + 5 * 60e3); },
+            '1h': function (now) { return new Date(now.getTime() + 3600e3); },
+            '1d': function (now) { return new Date(now.getTime() + 86400e3); },
+            midnight: function (now) { return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1); },
+            newyear: function (now) { return new Date(now.getFullYear() + 1, 0, 1); },
+        };
+
+        document.querySelectorAll('[data-preset]').forEach(function (button) {
+            button.addEventListener('click', function () {
+                var date = presets[button.dataset.preset](new Date());
+                date.setMilliseconds(0);
+                $('end-input').value = toLocalInput(date);
+                if (button.dataset.preset === 'newyear' && !$('title-input').value.trim()) {
+                    $('title-input').value = 'New Year ' + date.getFullYear();
+                }
+            });
+        });
+
+        // Sends the end time as UTC so a shared link counts down to the same
+        // moment for everyone, wherever they are.
+        $('form').addEventListener('submit', function (event) {
+            var local = parseEnd($('end-input').value);
+            if (!local) return;
+            event.preventDefault();
+            var query = new URLSearchParams();
+            var t = $('title-input').value.trim();
+            if (t) query.set('title', t);
+            query.set('end', local.toISOString().replace(/\.000Z$/, 'Z'));
+            location.search = query.toString();
+        });
+
+        var end = parseEnd(rawEnd);
+        if (!end) {
+            if (rawEnd) {
+                var msg = $('setup-message');
+                msg.textContent = 'The end time "' + rawEnd + '" is not a valid date. Pick one below.';
+                msg.className = 'error';
+            }
+            return;
+        }
+
+        // ---- Countdown ----
+
+        $('setup').hidden = true;
+        $('countdown').hidden = false;
+        $('title').textContent = title;
+        document.title = title + ' · Countdown';
+
+        var target = $('target');
+        target.dateTime = end.toISOString();
+        target.textContent = end.toLocaleString(undefined, {
+            weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+            hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+        });
+
+        function makeCard() {
+            var card = document.createElement('span');
+            card.className = 'flip';
+            card.innerHTML =
+                '<span class="half top"><span></span></span>' +
+                '<span class="half bottom"><span></span></span>' +
+                '<span class="flap top"><span></span></span>' +
+                '<span class="flap bottom"><span></span></span>';
+            var parts = card.querySelectorAll(':scope > span > span');
+            card.parts = { top: parts[0], bottom: parts[1], flapTop: parts[2], flapBottom: parts[3] };
+            card.value = null;
+            parts[3].parentNode.addEventListener('animationend', function () {
+                card.parts.bottom.textContent = card.value;
+                card.classList.remove('flipping');
+            });
+            return card;
+        }
+
+        function setCard(card, value, animate) {
+            if (card.value === value) return;
+            var old = card.value;
+            var p = card.parts;
+            card.value = value;
+            if (!animate || old === null || reduceMotion.matches || document.hidden) {
+                card.classList.remove('flipping');
+                p.top.textContent = p.bottom.textContent = p.flapTop.textContent = p.flapBottom.textContent = value;
+                return;
+            }
+            p.top.textContent = value;
+            p.bottom.textContent = old;
+            p.flapTop.textContent = old;
+            p.flapBottom.textContent = value;
+            card.classList.remove('flipping');
+            void card.offsetWidth; // restart the animation
+            card.classList.add('flipping');
+        }
+
+        function setDigits(unit, text, animate) {
+            var box = document.querySelector('[data-unit="' + unit + '"]');
+            while (box.children.length < text.length) box.prepend(makeCard());
+            while (box.children.length > text.length) box.firstElementChild.remove();
+            for (var i = 0; i < text.length; i++) setCard(box.children[i], text[i], animate);
+        }
+
+        var timer;
+        var first = true;
+        function tick() {
+            var left = Math.max(0, Math.ceil((end.getTime() - Date.now()) / 1000));
+            var values = {
+                days: String(Math.floor(left / 86400)),
+                hours: pad(Math.floor(left / 3600) % 24),
+                minutes: pad(Math.floor(left / 60) % 60),
+                seconds: pad(left % 60),
+            };
+            Object.keys(values).forEach(function (unit) {
+                if ($(unit).textContent !== values[unit] || first) {
+                    $(unit).textContent = values[unit];
+                    setDigits(unit, values[unit].padStart(2, '0'), !first);
+                }
+            });
+            $('clock').classList.toggle('wide-days', values.days.length > 2);
+            first = false;
+            if (left === 0) {
+                clearInterval(timer);
+                $('countdown').classList.add('finished');
+                $('done').textContent = 'Time’s up!';
+            }
+        }
+        tick();
+        timer = setInterval(tick, 200);
+
+        // ---- Controls ----
+
+        var fs = $('fullscreen');
+        if (document.fullscreenEnabled) {
+            fs.hidden = false;
+            fs.addEventListener('click', function () {
+                document.documentElement.requestFullscreen().catch(function () {});
+            });
+            // Double-click the clock to leave fullscreen too (Esc also works).
+            $('clock').addEventListener('dblclick', function () {
+                if (document.fullscreenElement) document.exitFullscreen();
+                else document.documentElement.requestFullscreen().catch(function () {});
+            });
+        }
+
+        var copy = $('copy');
+        copy.addEventListener('click', function () {
+            var label = copy.querySelector('span');
+            var done = function (text) {
+                label.textContent = text;
+                setTimeout(function () { label.textContent = 'Copy link'; }, 2000);
+            };
+            if (!navigator.clipboard) return done('Copy failed');
+            navigator.clipboard.writeText(location.href).then(
+                function () { done('Copied!'); },
+                function () { done('Copy failed'); }
+            );
+        });
+    })();
+</script>
+</body>
+</html>
