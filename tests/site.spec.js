@@ -208,6 +208,74 @@ test.describe('countdown page', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(`New Year ${year}`);
   });
 
+  /** Width of the clock (first unit to last unit) as a share of main's content width. */
+  const clockShare = (page) =>
+    page.evaluate(() => {
+      const units = [...document.querySelectorAll('.unit')].map((u) => u.getBoundingClientRect());
+      const left = Math.min(...units.map((r) => r.left));
+      const right = Math.max(...units.map((r) => r.right));
+      const main = document.querySelector('main');
+      const style = getComputedStyle(main);
+      const content = main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      return (right - left) / content;
+    });
+
+  test('fills 80% of the width by default', async ({ page }) => {
+    await page.goto('/countdown?end=2099-01-01T00:00:00Z');
+    await expect(page.locator('[data-unit="seconds"] .flip')).toHaveCount(2);
+    const share = await clockShare(page);
+    expect(share).toBeGreaterThan(0.72);
+    expect(share).toBeLessThan(0.85);
+  });
+
+  test('sizes the clock from the size parameter', async ({ page }) => {
+    await page.goto('/countdown?end=2099-01-01T00:00:00Z&size=50');
+    await expect(page.locator('[data-unit="seconds"] .flip')).toHaveCount(2);
+    const share = await clockShare(page);
+    expect(share).toBeGreaterThan(0.42);
+    expect(share).toBeLessThan(0.55);
+  });
+
+  test('forces a theme from the theme parameter', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/countdown?end=2099-01-01T00:00:00Z&theme=dark');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(17, 17, 16)');
+  });
+
+  test('customizes size and theme and keeps them in the link', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto('/countdown?end=2099-01-01T00:00:00Z');
+    const toggle = page.getByRole('button', { name: 'Customize' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    await page.getByRole('radio', { name: 'Light' }).check({ force: true });
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(250, 250, 249)');
+    await page.getByRole('slider', { name: 'Size' }).fill('60');
+    await expect(page.locator('#size-output')).toHaveText('60%');
+    await expect(page).toHaveURL(/[?&]theme=light/);
+    await expect(page).toHaveURL(/[?&]size=60/);
+
+    await page.reload();
+    await page.getByRole('button', { name: 'Customize' }).click();
+    await expect(page.getByRole('radio', { name: 'Light' })).toBeChecked();
+    await expect(page.getByRole('slider', { name: 'Size' })).toHaveValue('60');
+
+    await page.getByRole('radio', { name: 'Auto' }).check({ force: true });
+    await expect(page).not.toHaveURL(/theme=/);
+  });
+
+  test('has no accessibility violations with the customize panel open', async ({ page }) => {
+    for (const theme of ['light', 'dark']) {
+      await page.goto(`/countdown?end=2099-01-01T00:00:00Z&theme=${theme}`);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.getByRole('button', { name: 'Customize' }).click();
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    }
+  });
+
   test('explains an invalid end time', async ({ page }) => {
     await page.goto('/countdown?end=not-a-date');
     await expect(page.locator('#setup-message')).toContainText('not a valid date');
